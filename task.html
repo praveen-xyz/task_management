@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Task Manager | Supabase Cloud</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+      :root {
+        /* Updated Theme Colors */
+        --primary: #1a5f7a; /* Deep Blue for main headers */
+        --login-bg: #086e7d; /* Teal Blue for Login Screen */
+        --accent: #ffc900; /* Bright Yellow for buttons/actions */
+        --bg: #fff89a; /* Soft Canary Yellow for page background */
+        --white: #ffffff;
+      }
+      body {
+        font-family: "Segoe UI", sans-serif;
+        background: var(--bg);
+        margin: 0;
+        display: flex;
+        justify-content: center;
+      }
+      .hidden {
+        display: none !important;
+      }
+
+      #login-screen {
+        position: fixed;
+        inset: 0;
+        background: var(--login-bg); /* Use teal for login page background */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 1000;
+      }
+      .auth-card {
+        background: var(--white);
+        padding: 2.5rem;
+        border-radius: 12px;
+        width: 350px;
+        text-align: center;
+        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+      }
+
+      #dashboard {
+        display: grid;
+        grid-template-columns: 1fr 320px;
+        gap: 20px;
+        width: 1000px;
+        padding: 20px;
+      }
+      @media (max-width: 850px) {
+        #dashboard {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      header {
+        grid-column: 1 / -1;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        background: var(--primary); /* Deep blue for header */
+        color: white;
+        padding: 15px 25px;
+        border-radius: 12px;
+      }
+      .card {
+        background: var(--white);
+        padding: 20px;
+        border-radius: 12px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        color: var(--primary); /* Deep blue for text contrast */
+      }
+
+      input {
+        width: 100%;
+        padding: 12px;
+        margin: 10px 0;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        box-sizing: border-box;
+      }
+      button {
+        padding: 12px 20px;
+        background: var(--accent); /* Bright yellow for primary buttons */
+        color: var(--primary); /* Deep blue text on yellow for readability */
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: bold;
+      }
+      .btn-save {
+        background: var(--primary); /* Deep blue for the long save button */
+        color: white;
+        width: 100%;
+        margin-top: 15px;
+      }
+
+      .task-item {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        padding: 12px;
+        border-bottom: 1px solid #eee;
+        width: 100%;
+        box-sizing: border-box;
+      }
+
+      .task-item input[type="checkbox"] {
+        width: 20px;
+        height: 20px;
+        margin: 0 15px 0 0;
+        cursor: pointer;
+        flex-shrink: 0;
+        accent-color: var(--primary); /* Match checkbox color to theme */
+      }
+
+      .task-item span {
+        text-align: left;
+        flex-grow: 1;
+      }
+
+      .completed {
+        text-decoration: line-through;
+        color: #aaa;
+      }
+
+      .history-item {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 0;
+        border-bottom: 1px solid #eee;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="login-screen">
+      <div class="auth-card">
+        <h2>Cloud Login</h2>
+        <input type="text" id="username" placeholder="Username" />
+        <input type="password" id="password" placeholder="Password" />
+        <button onclick="login()" style="width: 100%">Sign In</button>
+        <p id="error" style="color: red"></p>
+      </div>
+    </div>
+
+    <div id="dashboard" class="hidden">
+      <header>
+        <h3 id="user-greeting">Welcome</h3>
+        <button
+          onclick="location.reload()"
+          style="background: rgba(255, 255, 255, 0.2)"
+        >
+          Logout
+        </button>
+      </header>
+
+      <div class="card">
+        <div style="text-align: center">
+          <div
+            id="current-score"
+            style="font-size: 3rem; font-weight: bold; color: var(--accent)"
+          >
+            0
+          </div>
+          <p>Today's Points</p>
+        </div>
+        <div style="display: flex; gap: 10px">
+          <input
+            type="text"
+            id="taskInput"
+            placeholder="New task..."
+            style="margin: 0"
+          />
+          <button onclick="addTask()">Add</button>
+        </div>
+        <div id="task-list" style="margin-top: 20px"></div>
+        <button class="btn-save" onclick="saveToHistory()">
+          Record Score to Cloud
+        </button>
+      </div>
+
+      <div class="card">
+        <h4>History</h4>
+        <div id="history-list"></div>
+      </div>
+    </div>
+
+    <script>
+      // 1. INITIALIZE SUPABASE
+      const _supabase = supabase.createClient(
+        "https://pavjeeafigflaxrjfwov.supabase.co",
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBhdmplZWFmaWdmbGF4cmpmd292Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI3MjA0NTIsImV4cCI6MjA4ODI5NjQ1Mn0.6q3muF94NiPsKqCOIe4AAlv3NSM6JugQHvRLW1ls5dU",
+      );
+
+      let userSession = null;
+
+      async function login() {
+        const u = document.getElementById("username").value.trim();
+        const p = document.getElementById("password").value.trim();
+        const errorDisplay = document.getElementById("error");
+
+        // 1. First, let's just try to find the user
+        const { data, error } = await _supabase
+          .from("users")
+          .select("*")
+          .eq("username", u)
+          .maybeSingle();
+
+        if (error) {
+          errorDisplay.textContent = "Database Error: " + error.message;
+          return;
+        }
+
+        if (!data) {
+          errorDisplay.textContent = `User "${u}" not found in database.`;
+          return;
+        }
+
+        // 2. If user exists, check password
+        if (data.password === p) {
+          userSession = data;
+          document.getElementById("login-screen").classList.add("hidden");
+          document.getElementById("dashboard").classList.remove("hidden");
+          document.getElementById("user-greeting").textContent = `User: ${u}`;
+          fetchData();
+        } else {
+          errorDisplay.textContent = "Incorrect password for " + u;
+        }
+      }
+
+      // 2. FETCH DATA FROM SUPABASE
+      async function fetchData() {
+        // Get Tasks
+        const tasksRes = await _supabase
+          .from("tasks")
+          .select("*")
+          .eq("user_id", userSession.id)
+          .order("created_at", { ascending: true });
+        renderTasks(tasksRes.data || []);
+
+        // Get History
+        const historyRes = await _supabase
+          .from("history")
+          .select("*")
+          .eq("user_id", userSession.id)
+          .order("recorded_at", { ascending: false });
+        renderHistory(historyRes.data || []);
+      }
+
+      // 3. TASK OPERATIONS
+      async function addTask() {
+        const text = document.getElementById("taskInput").value;
+        if (!text) return;
+
+        await _supabase
+          .from("tasks")
+          .insert([{ user_id: userSession.id, text: text }]);
+        document.getElementById("taskInput").value = "";
+        fetchData();
+      }
+
+      async function toggleTask(id, currentStatus) {
+        await _supabase
+          .from("tasks")
+          .update({ is_completed: !currentStatus })
+          .eq("id", id);
+        fetchData();
+      }
+
+      // 4. HISTORY OPERATIONS
+      async function saveToHistory() {
+        const score = parseInt(
+          document.getElementById("current-score").textContent,
+        );
+        if (score === 0) return alert("Earn some points first!");
+
+        await _supabase
+          .from("history")
+          .insert([{ user_id: userSession.id, score: score }]);
+
+        if (confirm("Saved! Clear today's tasks?")) {
+          await _supabase.from("tasks").delete().eq("user_id", userSession.id);
+        }
+        fetchData();
+      }
+
+      async function deleteHistory(id) {
+        await _supabase.from("history").delete().eq("id", id);
+        fetchData();
+      }
+
+      // 5. RENDER UI
+      function renderTasks(tasks) {
+        const list = document.getElementById("task-list");
+        list.innerHTML = "";
+        let score = 0;
+        tasks.forEach((t) => {
+          if (t.is_completed) score += 10;
+          const div = document.createElement("div");
+          div.className = "task-item";
+          div.innerHTML = `
+                    <input type="checkbox" ${t.is_completed ? "checked" : ""} onchange="toggleTask('${t.id}', ${t.is_completed})">
+                    <span class="${t.is_completed ? "completed" : ""}">${t.text}</span>
+                `;
+          list.appendChild(div);
+        });
+        document.getElementById("current-score").textContent = score;
+      }
+
+      function renderHistory(history) {
+        const list = document.getElementById("history-list");
+        list.innerHTML = "";
+        history.forEach((h) => {
+          const date = new Date(h.recorded_at).toLocaleDateString();
+          const div = document.createElement("div");
+          div.className = "history-item";
+          div.innerHTML = `
+                    <span>${date} - <b>${h.score} pts</b></span>
+                    <button onclick="deleteHistory('${h.id}')" style="background:none; color:red; padding:0; width:auto;">Delete</button>
+                `;
+          list.appendChild(div);
+        });
+      }
+    </script>
+  </body>
+</html>
